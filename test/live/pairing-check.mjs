@@ -69,3 +69,14 @@ log('9. wrong code / invalid body', { guess: [guess.status, guess.data.error?.co
 // 10. Without a backend session nobody can create codes
 const anon = await call('POST', '/api/mobile_auth/pairings')
 log('10. create pairing without login', { http: anon.status })
+
+// 11. 6-digit code shown under the QR code logs the phone in too
+const s = await call('POST', '/api/mobile_auth/pairings', { token: web })
+const shortPair = await call('POST', '/api/mobile_auth/pair', { json: { shortCode: s.data.shortCode, ...device, deviceId: 'typed-code-device' } })
+const shortStatus = await call('GET', `/api/mobile_auth/pairings/${s.data.id}`, { token: web })
+log('11. 6-digit code', { shortCode: /^\d{6}$/.test(s.data.shortCode), http: shortPair.status, hasToken: !!shortPair.data.token, status: shortStatus.data.status })
+
+// 12. The same 6 digits a second time, and both code kinds at once
+const shortReplay = await call('POST', '/api/mobile_auth/pair', { json: { shortCode: s.data.shortCode, ...device } })
+const both = await call('POST', '/api/mobile_auth/pair', { json: { shortCode: '123456', code: 'x'.repeat(43), ...device } })
+log('12. reused 6-digit code / both kinds', { reused: [shortReplay.status, shortReplay.data.error?.code], both: [both.status, both.data.error?.code] })

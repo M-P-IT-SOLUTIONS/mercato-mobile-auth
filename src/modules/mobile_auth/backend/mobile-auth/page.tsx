@@ -5,7 +5,7 @@ import { Button } from '@open-mercato/ui/primitives/button'
 import { apiCall } from '@open-mercato/ui/backend/utils/apiCall'
 import { useT } from '@open-mercato/shared/lib/i18n/context'
 
-type Pairing = { id: string; expiresAt: string; qrSvg: string }
+type Pairing = { id: string; expiresAt: string; qrSvg: string; shortCode: string }
 type PairingStatus = {
   status: 'pending' | 'redeemed' | 'expired' | 'cancelled'
   deviceName: string | null
@@ -72,8 +72,16 @@ export default function MobileAuthPage() {
                 // SVG generated on the server by the qrcode library from our own pairing URI.
                 dangerouslySetInnerHTML={{ __html: pairing.qrSvg }}
               />
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">
+                  {t('mobileAuth.shortCode.label', 'Or type this code in the app')}
+                </span>
+                <span className="font-mono text-3xl font-semibold tracking-[0.3em]" aria-label="code">
+                  {`${pairing.shortCode.slice(0, 3)} ${pairing.shortCode.slice(3)}`}
+                </span>
+              </div>
               <p className="text-sm text-muted-foreground">
-                {t('mobileAuth.status.waiting', 'Waiting for the phone to scan the code. Expires in {seconds} s.', { seconds: secondsLeft })}
+                {t('mobileAuth.status.waiting', 'Waiting for the phone to scan or type the code. Expires in {seconds} s.', { seconds: secondsLeft })}
               </p>
               <p className="text-xs text-muted-foreground">
                 {t('mobileAuth.hint.security', 'Anyone who scans this code is logged in as you.')}

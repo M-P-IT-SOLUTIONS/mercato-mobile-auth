@@ -2,14 +2,15 @@
   "mobileAuth.nav.group": "Mobile app",
   "mobileAuth.nav.title": "Mobile app login",
   "mobileAuth.page.title": "Log in the mobile app",
-  "mobileAuth.page.description": "Scan the QR code with the mobile app to log it in as you. The code works once and only for a short time.",
+  "mobileAuth.page.description": "Scan the QR code with the mobile app (or type the code under it) to log it in as you. The code works once and only for a short time.",
   "mobileAuth.actions.generate": "Show QR code",
   "mobileAuth.actions.regenerate": "New QR code",
-  "mobileAuth.status.waiting": "Waiting for the phone to scan the code. Expires in {seconds} s.",
+  "mobileAuth.status.waiting": "Waiting for the phone to scan or type the code. Expires in {seconds} s.",
   "mobileAuth.status.expired": "The code has expired. Generate a new one.",
   "mobileAuth.status.cancelled": "This code was replaced by a newer one.",
   "mobileAuth.status.redeemed": "Connected: {device}",
   "mobileAuth.status.unknownDevice": "mobile device",
   "mobileAuth.errors.generateFailed": "Could not create a QR code.",
-  "mobileAuth.hint.security": "Anyone who scans this code is logged in as you. Do not show it to other people or share screenshots of it."
+  "mobileAuth.shortCode.label": "Or type this code in the app",
+  "mobileAuth.hint.security": "Anyone who scans or types this code is logged in as you. Do not show it to other people or share screenshots of it."
 }

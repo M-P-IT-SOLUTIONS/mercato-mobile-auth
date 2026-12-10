@@ -4,7 +4,15 @@ import type { EntityManager } from '@mikro-orm/postgresql'
 import { getAuthFromRequest } from '@open-mercato/shared/lib/auth/server'
 import { createRequestContainer } from '@open-mercato/shared/lib/di/container'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
-import { buildPairingUri, hashPairingCode, newPairingCode, pairingTtlSeconds, publicServerUrl } from '../../lib/codes'
+import {
+  buildPairingUri,
+  hashPairingCode,
+  hashShortCode,
+  newPairingCode,
+  newShortCode,
+  pairingTtlSeconds,
+  publicServerUrl,
+} from '../../lib/codes'
 
 export const metadata = {
   POST: { requireAuth: true, requireFeatures: ['mobile_auth.pair'] },
@@ -15,6 +23,7 @@ const responseSchema = z.object({
   expiresAt: z.string(),
   pairingUri: z.string(),
   qrSvg: z.string(),
+  shortCode: z.string().regex(/^\d{6}$/),
 })
 
 /**
@@ -32,22 +41,40 @@ export async function POST(req: Request) {
 
   const code = newPairingCode()
   const expiresAt = new Date(Date.now() + pairingTtlSeconds() * 1000)
-  const rows = await em.transactional(async (tx) => {
+  const created = await em.transactional(async (tx) => {
+    // Expired pending codes (any user) stop counting as "taken" 6-digit codes.
+    await tx.execute(
+      `update mobile_auth_pairings set status = 'cancelled' where status = 'pending' and expires_at <= now()`,
+    )
     await tx.execute(
       `update mobile_auth_pairings set status = 'cancelled'
         where tenant_id = ? and user_id = ? and status = 'pending'`,
       [auth.tenantId, auth.sub],
     )
-    return (await tx.execute(
-      `insert into mobile_auth_pairings (tenant_id, organization_id, user_id, code_hash, expires_at)
-       values (?, ?, ?, ?, ?) returning id`,
-      [auth.tenantId, auth.orgId ?? null, auth.sub, hashPairingCode(code), expiresAt],
-    )) as Array<{ id: string }>
+    // Retry on the rare collision with another pending 6-digit code.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const shortCode = newShortCode()
+      const rows = (await tx.execute(
+        `insert into mobile_auth_pairings (tenant_id, organization_id, user_id, code_hash, short_code_hash, expires_at)
+         values (?, ?, ?, ?, ?, ?)
+         on conflict (short_code_hash) where status = 'pending' and short_code_hash is not null do nothing
+         returning id`,
+        [auth.tenantId, auth.orgId ?? null, auth.sub, hashPairingCode(code), hashShortCode(shortCode), expiresAt],
+      )) as Array<{ id: string }>
+      if (rows[0]) return { id: rows[0].id, shortCode }
+    }
+    throw new Error('Could not allocate a unique pairing short code')
   })
 
   const pairingUri = buildPairingUri(publicServerUrl(req), code)
   const qrSvg = await QRCode.toString(pairingUri, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 })
-  return Response.json({ id: rows[0].id, expiresAt: expiresAt.toISOString(), pairingUri, qrSvg }, {
+  return Response.json({
+    id: created.id,
+    expiresAt: expiresAt.toISOString(),
+    pairingUri,
+    qrSvg,
+    shortCode: created.shortCode,
+  }, {
     status: 201,
     headers: { 'cache-control': 'no-store' },
   })

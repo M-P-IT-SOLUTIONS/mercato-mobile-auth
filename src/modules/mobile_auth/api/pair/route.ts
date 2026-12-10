@@ -6,7 +6,7 @@ import { createLogger } from '@open-mercato/shared/lib/logger'
 import type { CommandBus, CommandRuntimeContext } from '@open-mercato/shared/lib/commands'
 import type { OpenApiRouteDoc } from '@open-mercato/shared/lib/openapi'
 import { emitAuthEvent } from '@open-mercato/core/modules/auth/events'
-import { hashPairingCode } from '../../lib/codes'
+import { hashPairingCode, hashShortCode, SHORT_CODE_GLOBAL_LIMIT, SHORT_CODE_PATTERN } from '../../lib/codes'
 import { ACCESS_TOKEN_SECONDS, issueSessionForUser, SessionNotIssuedError } from '../../lib/session'
 
 const logger = createLogger('mobile_auth').child({ component: 'pair' })
@@ -17,14 +17,40 @@ export const metadata = {
   POST: { requireAuth: false, rateLimit: { points: 10, duration: 60, keyPrefix: 'mobile_auth_pair' } },
 }
 
+// Exactly one of `code` (from the QR code) or `shortCode` (6 digits typed from the screen).
 const pairSchema = z.object({
-  code: z.string().min(20).max(200),
+  code: z.string().min(20).max(200).optional(),
+  shortCode: z.string().regex(SHORT_CODE_PATTERN).optional(),
   deviceId: z.string().trim().min(1).max(255),
   deviceName: z.string().trim().max(120).optional(),
   platform: z.enum(['ios', 'android', 'web']),
   clientAppVersion: z.string().trim().max(64).optional(),
   osVersion: z.string().trim().max(64).optional(),
+}).refine((value) => Boolean(value.code) !== Boolean(value.shortCode), {
+  message: 'Send either code or shortCode',
+  path: ['code'],
 })
+
+type RateLimiter = {
+  get(key: string, config: typeof SHORT_CODE_GLOBAL_LIMIT): Promise<{ remainingPoints: number; msBeforeNext: number } | null>
+  consume(key: string, config: typeof SHORT_CODE_GLOBAL_LIMIT): Promise<unknown>
+}
+
+function resolveRateLimiter(container: { resolve: (name: string) => unknown }): RateLimiter | null {
+  try {
+    return container.resolve('rateLimiterService') as RateLimiter
+  } catch {
+    return null
+  }
+}
+
+function tooManyShortCodeFailures(msBeforeNext: number) {
+  const retryAfter = Math.max(1, Math.ceil(msBeforeNext / 1000))
+  return Response.json(
+    { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many wrong codes on this server. Scan the QR code or try again in a minute.' } },
+    { status: 429, headers: { 'Retry-After': String(retryAfter) } },
+  )
+}
 
 const responseSchema = z.object({
   ok: z.literal(true),
@@ -38,7 +64,7 @@ const responseSchema = z.object({
 
 // One message for unknown, used, cancelled and expired codes: the caller learns nothing about which.
 function invalidCode() {
-  return Response.json({ error: { code: 'INVALID_PAIRING_CODE', message: 'The QR code is invalid or has expired. Generate a new one.' } }, { status: 400 })
+  return Response.json({ error: { code: 'INVALID_PAIRING_CODE', message: 'The code is invalid or has expired. Generate a new one.' } }, { status: 400 })
 }
 
 type Claimed = { id: string; tenant_id: string; organization_id: string | null; user_id: string }
@@ -52,16 +78,30 @@ export async function POST(req: Request) {
   const container = await createRequestContainer()
   const em = (container.resolve('em') as EntityManager).fork()
 
+  // 6-digit codes can be guessed, so wrong ones are also limited for the whole
+  // server (not only per IP): many IPs guessing in parallel hit this limit.
+  const limiter = input.shortCode ? resolveRateLimiter(container) : null
+  if (limiter) {
+    const state = await limiter.get('global', SHORT_CODE_GLOBAL_LIMIT)
+    if (state && state.remainingPoints <= 0) return tooManyShortCodeFailures(state.msBeforeNext)
+  }
+
   // Claim the code atomically: of two concurrent scans only one gets the row back.
+  const [column, hash] = input.shortCode
+    ? ['short_code_hash', hashShortCode(input.shortCode)]
+    : ['code_hash', hashPairingCode(input.code as string)]
   const claimed = (await em.execute(
     `update mobile_auth_pairings
         set status = 'redeemed', redeemed_at = now(), device_id = ?, device_name = ?, device_platform = ?
-      where code_hash = ? and status = 'pending' and expires_at > now()
+      where ${column} = ? and status = 'pending' and expires_at > now()
       returning id, tenant_id, organization_id, user_id`,
-    [input.deviceId, input.deviceName ?? null, input.platform, hashPairingCode(input.code)],
+    [input.deviceId, input.deviceName ?? null, input.platform, hash],
   )) as Claimed[]
   const pairing = claimed[0]
-  if (!pairing) return invalidCode()
+  if (!pairing) {
+    if (limiter) await limiter.consume('global', SHORT_CODE_GLOBAL_LIMIT)
+    return invalidCode()
+  }
 
   let session
   try {
@@ -130,7 +170,7 @@ export const openApi: OpenApiRouteDoc = {
       errors: [
         { status: 400, description: 'Invalid, used or expired code', schema: z.object({ error: z.object({ code: z.string(), message: z.string() }) }) },
         { status: 403, description: 'The account or tenant cannot log in', schema: z.object({ error: z.object({ code: z.string(), message: z.string() }) }) },
-        { status: 429, description: 'Too many attempts', schema: z.object({ error: z.string() }) },
+        { status: 429, description: 'Too many attempts from this IP, or too many wrong 6-digit codes on the server (TOO_MANY_ATTEMPTS)', schema: z.unknown() },
       ],
     },
   },
