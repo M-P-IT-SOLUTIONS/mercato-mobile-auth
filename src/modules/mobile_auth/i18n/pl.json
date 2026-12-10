@@ -1,0 +1,15 @@
+{
+  "mobileAuth.nav.group": "Aplikacja mobilna",
+  "mobileAuth.nav.title": "Logowanie w aplikacji mobilnej",
+  "mobileAuth.page.title": "Zaloguj aplikację mobilną",
+  "mobileAuth.page.description": "Zeskanuj kod QR aplikacją mobilną, aby zalogować ją na Twoje konto. Kod działa jeden raz i tylko przez chwilę.",
+  "mobileAuth.actions.generate": "Pokaż kod QR",
+  "mobileAuth.actions.regenerate": "Nowy kod QR",
+  "mobileAuth.status.waiting": "Czekam, aż telefon zeskanuje kod. Wygasa za {seconds} s.",
+  "mobileAuth.status.expired": "Kod wygasł. Wygeneruj nowy.",
+  "mobileAuth.status.cancelled": "Ten kod został zastąpiony nowszym.",
+  "mobileAuth.status.redeemed": "Połączono: {device}",
+  "mobileAuth.status.unknownDevice": "urządzenie mobilne",
+  "mobileAuth.errors.generateFailed": "Nie udało się utworzyć kodu QR.",
+  "mobileAuth.hint.security": "Każdy, kto zeskanuje ten kod, zostanie zalogowany jako Ty. Nie pokazuj go innym osobom i nie udostępniaj zrzutów ekranu."
+}
